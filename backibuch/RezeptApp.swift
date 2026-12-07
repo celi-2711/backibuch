@@ -657,6 +657,21 @@ private enum AppStyle {
         return ingredientColors[index]
     }
 
+    /// Groups recipe ingredients by color: uncolored/white entries first,
+    /// then the selected colors in the same order as the color picker.
+    /// The original order within each color group is preserved.
+    static func ingredientsGroupedByColor(_ ingredients: [RecipeIngredient]) -> [RecipeIngredient] {
+        return ingredients.enumerated().sorted { left, right in
+            let leftColor = left.element.colorIndex == whiteColorIndex ? -1 : left.element.colorIndex
+            let rightColor = right.element.colorIndex == whiteColorIndex ? -1 : right.element.colorIndex
+
+            if leftColor == rightColor {
+                return left.offset < right.offset
+            }
+            return leftColor < rightColor
+        }.map { $0.element }
+    }
+
     static func pillText() -> Font {
         .system(size: 28, weight: .regular, design: .monospaced)
     }
@@ -931,48 +946,68 @@ struct HomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Meine Rezepte")
-                    .font(AppStyle.heading())
-                    .foregroundStyle(.black)
-                Spacer()
-                CircleIconButton(symbol: isSearching ? "xmark" : "magnifyingglass") {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isSearching.toggle()
-                        searchText = ""
+        GeometryReader { geometry in
+            let illustrationSide = min(
+                350,
+                min(
+                    geometry.size.width - (AppStyle.horizontalPadding * 2),
+                    geometry.size.height * 0.46
+                )
+            )
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Meine Rezepte")
+                        .font(AppStyle.heading())
+                        .foregroundStyle(.black)
+                    Spacer()
+                    CircleIconButton(symbol: isSearching ? "xmark" : "magnifyingglass") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isSearching.toggle()
+                            searchText = ""
+                        }
                     }
                 }
-            }
-            .padding(.top, 22)
+                .padding(.top, 22)
 
-            if isSearching {
-                SearchField(text: $searchText)
-                    .padding(.top, 18)
-                searchResultsView
-                    .padding(.top, 18)
-                Spacer(minLength: 0)
-            } else {
-                Spacer(minLength: 30)
-                VStack(spacing: 20) {
-                    NavigationLink {
-                        RecipeFormView()
-                    } label: {
-                        OutlinePill(title: "Neues Rezept", filled: true)
-                    }
-                    .buttonStyle(.plain)
+                if isSearching {
+                    SearchField(text: $searchText)
+                        .padding(.top, 18)
+                    searchResultsView
+                        .padding(.top, 18)
+                    Spacer(minLength: 0)
+                } else {
+                    Image("Illu_Backibuch")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: illustrationSide, height: illustrationSide)
+                        .accessibilityLabel("Illustration einer Bäckerin mit Küchenutensilien")
+                        .padding(.top, 34)
 
-                    NavigationLink {
-                        RecipeBookView()
-                    } label: {
-                        OutlinePill(title: "Zum Backbuch")
+                    VStack(spacing: 20) {
+                        NavigationLink {
+                            RecipeFormView()
+                        } label: {
+                            OutlinePill(title: "Neues Rezept", filled: true)
+                        }
+                        .buttonStyle(.plain)
+
+                        NavigationLink {
+                            RecipeBookView()
+                        } label: {
+                            OutlinePill(title: "Zum Backbuch")
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 24)
+
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 30)
             }
+            .padding(.horizontal, AppStyle.horizontalPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.white)
         }
-        .padding(.horizontal, AppStyle.horizontalPadding)
         .background(.white)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
@@ -1628,6 +1663,8 @@ struct RecipeFormView: View {
     @State private var selectedCategory: String
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var imageData: Data?
+    @State private var imageToCrop: UIImage?
+    @State private var showingImageCropper = false
     @State private var showingTitleAlert = false
     @State private var showingDeleteConfirmation = false
     @State private var showingIngredientPicker = false
@@ -1696,9 +1733,12 @@ struct RecipeFormView: View {
         .onChange(of: selectedPhoto) { _, newPhoto in
             guard let newPhoto else { return }
             Task {
-                if let data = try? await newPhoto.loadTransferable(type: Data.self) {
-                    imageData = Self.optimizedImageData(from: data) ?? data
+                if let data = try? await newPhoto.loadTransferable(type: Data.self),
+                   let pickedImage = UIImage(data: data) {
+                    imageToCrop = Self.normalizedImage(pickedImage)
+                    showingImageCropper = true
                 }
+                selectedPhoto = nil
             }
         }
         .sheet(isPresented: $showingIngredientPicker) {
@@ -1707,6 +1747,20 @@ struct RecipeFormView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
                 .presentationBackground(.white)
+        }
+        .sheet(isPresented: $showingImageCropper, onDismiss: {
+            imageToCrop = nil
+        }) {
+            if let imageToCrop {
+                ImageCropperView(image: imageToCrop) { croppedImage in
+                    if let data = croppedImage.jpegData(compressionQuality: 0.84) {
+                        imageData = Self.optimizedImageData(from: data) ?? data
+                    }
+                }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.hidden)
+                .presentationBackground(.white)
+            }
         }
         .alert("Titel fehlt", isPresented: $showingTitleAlert) {
             Button("OK", role: .cancel) { }
@@ -1750,45 +1804,89 @@ struct RecipeFormView: View {
     }
 
     private var photoPicker: some View {
-        PhotosPicker(selection: $selectedPhoto, matching: .images, photoLibrary: .shared()) {
-            ZStack {
-                if let imageData, let uiImage = UIImage(data: imageData) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 220)
-                        .clipped()
-                } else {
-                    AppStyle.orange
-                    Text("Bild einfügen")
-                        .font(.system(size: 15, weight: .regular, design: .monospaced))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .background(.white, in: Capsule())
-                        .overlay(Capsule().stroke(AppStyle.line, lineWidth: 0.7))
+        ZStack(alignment: .topTrailing) {
+            PhotosPicker(selection: $selectedPhoto, matching: .images, photoLibrary: .shared()) {
+                Group {
+                    if let imageData, let uiImage = UIImage(data: imageData) {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 220)
+                            .clipped()
+                    } else {
+                        AppStyle.orange
+                            .overlay {
+                                Text("Bild einfügen")
+                                    .font(.system(size: 15, weight: .regular, design: .monospaced))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 7)
+                                    .background(.white, in: Capsule())
+                                    .overlay(Capsule().stroke(AppStyle.line, lineWidth: 0.7))
+                            }
+                    }
                 }
+                .frame(height: 220)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .contentShape(RoundedRectangle(cornerRadius: 20))
             }
-            .frame(height: 220)
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .buttonStyle(.plain)
+
+            if imageData != nil {
+                Button {
+                    beginCroppingExistingImage()
+                } label: {
+                    Image(systemName: "crop.rotate")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .frame(width: 38, height: 38)
+                        .background(.white.opacity(0.96), in: Circle())
+                        .overlay(Circle().stroke(AppStyle.line, lineWidth: 0.7))
+                }
+                .buttonStyle(.plain)
+                .padding(10)
+                .accessibilityLabel("Bildausschnitt anpassen")
+                .zIndex(2)
+            }
         }
-        .buttonStyle(.plain)
+        .frame(height: 220)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func beginCroppingExistingImage() {
+        guard let imageData, let image = UIImage(data: imageData) else { return }
+        imageToCrop = Self.normalizedImage(image)
+        showingImageCropper = true
+    }
+
+    private static func normalizedImage(_ image: UIImage) -> UIImage {
+        guard image.imageOrientation != .up else { return image }
+        let rendererFormat = UIGraphicsImageRendererFormat()
+        rendererFormat.scale = image.scale
+        rendererFormat.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: rendererFormat)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
     }
 
     private var ingredientsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                SmallOutlinePill(title: "Zutaten")
+                Text("Zutaten")
+                    .font(.system(size: 21, design: .monospaced))
+                    .foregroundStyle(.black)
+
                 Button {
                     titleFieldFocused = false
                     showingIngredientPicker = true
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .regular))
+                        .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(.black)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 30, height: 30)
                         .background(.white, in: Circle())
                         .overlay(Circle().stroke(AppStyle.line, lineWidth: 0.8))
                 }
@@ -1798,11 +1896,21 @@ struct RecipeFormView: View {
 
             if !selectedIngredients.isEmpty {
                 LeftAlignedFlowLayout(horizontalSpacing: 10, verticalSpacing: 9) {
-                    ForEach(selectedIngredients) { ingredient in
+                    ForEach(AppStyle.ingredientsGroupedByColor(selectedIngredients)) { ingredient in
                         IngredientPill(
                             title: ingredient.displayText,
                             fillColor: AppStyle.color(for: ingredient.colorIndex).opacity(0.72)
                         )
+                        // Long-press the individual chip to remove only this occurrence.
+                        // Ingredient IDs are unique, so duplicate ingredients remain independent.
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                removeSelectedIngredient(withID: ingredient.id)
+                            } label: {
+                                Label("Zutat entfernen", systemImage: "trash")
+                            }
+                        }
+                        .accessibilityHint("Lange drücken, um diese Zutat zu entfernen")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1813,14 +1921,17 @@ struct RecipeFormView: View {
     private var instructionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                SmallOutlinePill(title: "Zubereitung")
+                Text("Zubereitung")
+                    .font(.system(size: 21, design: .monospaced))
+                    .foregroundStyle(.black)
+
                 Button {
                     instructionFields.append("")
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .regular))
+                        .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(.black)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 30, height: 30)
                         .background(.white, in: Circle())
                         .overlay(Circle().stroke(AppStyle.line, lineWidth: 0.8))
                 }
@@ -1887,6 +1998,10 @@ struct RecipeFormView: View {
         }
     }
 
+    private func removeSelectedIngredient(withID id: UUID) {
+        selectedIngredients.removeAll { $0.id == id }
+    }
+
     private func saveRecipe() {
         let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedTitle.isEmpty else {
@@ -1911,6 +2026,187 @@ struct RecipeFormView: View {
             store.updateRecipe(recipe)
         }
         dismiss()
+    }
+}
+
+// MARK: - Image cropper (pinch to zoom and drag to reposition)
+
+struct ImageCropperView: View {
+    let image: UIImage
+    let onCrop: (UIImage) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1
+    @State private var zoomAtGestureStart: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var offsetAtGestureStart: CGSize = .zero
+    @State private var cropAreaSize: CGSize = .zero
+
+    private let cropAspectRatio: CGFloat = 1.6
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack {
+                Text("Bild anpassen")
+                    .font(AppStyle.heading())
+                Spacer()
+                CircleIconButton(symbol: "xmark") { dismiss() }
+            }
+            .padding(.horizontal, AppStyle.horizontalPadding)
+            .padding(.top, 22)
+
+            Text("Mit zwei Fingern zoomen und das Bild mit einem Finger verschieben.")
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(.black.opacity(0.65))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, AppStyle.horizontalPadding)
+
+            GeometryReader { geometry in
+                cropCanvas(size: geometry.size)
+                    .onAppear { cropAreaSize = geometry.size }
+                    .onChange(of: geometry.size) { _, newSize in
+                        cropAreaSize = newSize
+                        offset = clampedOffset(offset, in: newSize, zoom: zoom)
+                    }
+            }
+            .frame(height: 220)
+            .padding(.horizontal, AppStyle.horizontalPadding)
+
+            Button("Ausschnitt zurücksetzen") {
+                zoom = 1
+                zoomAtGestureStart = 1
+                offset = .zero
+                offsetAtGestureStart = .zero
+            }
+            .font(.system(size: 14, design: .monospaced))
+            .foregroundStyle(.black.opacity(0.7))
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 12) {
+                Button("Abbrechen") { dismiss() }
+                    .font(.system(size: 15, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(.white, in: Capsule())
+                    .overlay(Capsule().stroke(AppStyle.line, lineWidth: 0.8))
+
+                Button {
+                    guard let croppedImage = makeCroppedImage(in: cropAreaSize) else { return }
+                    onCrop(croppedImage)
+                    dismiss()
+                } label: {
+                    Text("Übernehmen")
+                        .font(.system(size: 15, design: .monospaced))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(AppStyle.orange, in: Capsule())
+                        .overlay(Capsule().stroke(AppStyle.line, lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .disabled(cropAreaSize == .zero)
+            }
+            .padding(.horizontal, AppStyle.horizontalPadding)
+            .padding(.bottom, 22)
+        }
+        .background(.white)
+    }
+
+    private func cropCanvas(size: CGSize) -> some View {
+        ZStack {
+            Color.black.opacity(0.92)
+
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(zoom)
+                .offset(offset)
+
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(.white.opacity(0.95), lineWidth: 1.2)
+                .allowsHitTesting(false)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .contentShape(Rectangle())
+        .gesture(dragGesture(in: size))
+        .simultaneousGesture(magnificationGesture(in: size))
+    }
+
+    private func dragGesture(in size: CGSize) -> some Gesture {
+        DragGesture()
+            .onChanged { value in
+                let proposed = CGSize(
+                    width: offsetAtGestureStart.width + value.translation.width,
+                    height: offsetAtGestureStart.height + value.translation.height
+                )
+                offset = clampedOffset(proposed, in: size, zoom: zoom)
+            }
+            .onEnded { _ in
+                offsetAtGestureStart = offset
+            }
+    }
+
+    private func magnificationGesture(in size: CGSize) -> some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                let newZoom = min(max(zoomAtGestureStart * value, 1), 5)
+                zoom = newZoom
+                offset = clampedOffset(offset, in: size, zoom: newZoom)
+                offsetAtGestureStart = offset
+            }
+            .onEnded { _ in
+                zoomAtGestureStart = zoom
+                offsetAtGestureStart = offset
+            }
+    }
+
+    private func clampedOffset(_ proposed: CGSize, in size: CGSize, zoom: CGFloat) -> CGSize {
+        let imageSize = image.size
+        guard imageSize.width > 0, imageSize.height > 0 else { return .zero }
+        let baseScale = max(size.width / imageSize.width, size.height / imageSize.height)
+        let maximumX = max(0, (imageSize.width * baseScale * zoom - size.width) / 2)
+        let maximumY = max(0, (imageSize.height * baseScale * zoom - size.height) / 2)
+        return CGSize(
+            width: min(max(proposed.width, -maximumX), maximumX),
+            height: min(max(proposed.height, -maximumY), maximumY)
+        )
+    }
+
+    private func makeCroppedImage(in size: CGSize) -> UIImage? {
+        guard size.width > 0, size.height > 0, let sourceCGImage = image.cgImage else { return nil }
+
+        let imageSize = image.size
+        let baseScale = max(size.width / imageSize.width, size.height / imageSize.height)
+        let totalScale = baseScale * zoom
+        guard totalScale > 0 else { return nil }
+
+        let cropWidth = size.width / totalScale
+        let cropHeight = size.height / totalScale
+        let originX = (imageSize.width - cropWidth) / 2 - offset.width / totalScale
+        let originY = (imageSize.height - cropHeight) / 2 - offset.height / totalScale
+
+        let pointRect = CGRect(
+            x: max(0, min(originX, imageSize.width - cropWidth)),
+            y: max(0, min(originY, imageSize.height - cropHeight)),
+            width: min(cropWidth, imageSize.width),
+            height: min(cropHeight, imageSize.height)
+        )
+
+        let pixelScale = image.scale
+        let pixelRect = CGRect(
+            x: pointRect.origin.x * pixelScale,
+            y: pointRect.origin.y * pixelScale,
+            width: pointRect.width * pixelScale,
+            height: pointRect.height * pixelScale
+        ).integral
+
+        let imageBounds = CGRect(x: 0, y: 0, width: sourceCGImage.width, height: sourceCGImage.height)
+        guard let croppedCGImage = sourceCGImage.cropping(to: pixelRect.intersection(imageBounds)) else { return nil }
+        return UIImage(cgImage: croppedCGImage, scale: image.scale, orientation: .up)
     }
 }
 
@@ -2000,19 +2296,10 @@ struct IngredientPickerView: View {
                 .background(.white)
             }
             .navigationDestination(for: String.self) { name in
-                IngredientAmountView(
-                    name: name,
-                    existingIngredient: selectedIngredients.first(where: {
-                        $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
-                    })
-                ) { ingredient in
-                    if let index = selectedIngredients.firstIndex(where: {
-                        $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
-                    }) {
-                        selectedIngredients[index] = ingredient
-                    } else {
-                        selectedIngredients.append(ingredient)
-                    }
+                // A catalog item can be added more than once to the same recipe.
+                // Each confirmation gets its own UUID, amount, modifier and color.
+                IngredientAmountView(name: name) { ingredient in
+                    selectedIngredients.append(ingredient)
                 }
             }
             .sheet(isPresented: $showingIngredientEditor) {
@@ -2036,7 +2323,7 @@ struct IngredientPickerView: View {
 
     private func ingredientChipColor(for name: String) -> Color {
         guard isSelected(name) else { return .white }
-        let index = selectedIngredients.first(where: {
+        let index = selectedIngredients.last(where: {
             $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
         })?.colorIndex ?? store.ingredientColorIndex(for: name)
         return index == AppStyle.whiteColorIndex
@@ -2392,93 +2679,114 @@ struct RecipeDetailView: View {
     let recipe: Recipe
     @EnvironmentObject private var store: RecipeStore
     @Environment(\.dismiss) private var dismiss
+    @State private var showingEditor = false
 
     private var currentRecipe: Recipe {
         store.recipes.first(where: { $0.id == recipe.id }) ?? recipe
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    CircleIconButton(symbol: "chevron.left") { dismiss() }
-                    Text(currentRecipe.title)
-                        .font(AppStyle.heading())
-                        .lineLimit(2)
-                    Spacer()
-                    NavigationLink {
-                        RecipeFormView(existingRecipe: currentRecipe)
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 17))
-                            .foregroundStyle(.black)
-                            .frame(width: 41, height: 41)
-                            .background(Circle().fill(.white))
-                            .overlay(Circle().stroke(AppStyle.line, lineWidth: 0.8))
+        VStack(spacing: 0) {
+            // Keep navigation controls outside the scrolling content so their hit areas
+            // remain responsive on device, even while the recipe page is scrolled.
+            HStack(spacing: 12) {
+                CircleIconButton(symbol: "chevron.left") {
+                    dismiss()
+                }
+                .zIndex(2)
+
+                Text(currentRecipe.title)
+                    .font(AppStyle.heading())
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    showingEditor = true
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 17))
+                        .foregroundStyle(.black)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(.white))
+                        .overlay(Circle().stroke(AppStyle.line, lineWidth: 0.8))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Rezept bearbeiten")
+                .zIndex(2)
+            }
+            .padding(.horizontal, AppStyle.horizontalPadding)
+            .padding(.top, 12)
+            .padding(.bottom, 12)
+            .background(.white)
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let imageData = currentRecipe.imageData, let image = UIImage(data: imageData) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(height: 220)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Rezept bearbeiten")
-                }
-                .padding(.top, 22)
 
-                if let imageData = currentRecipe.imageData, let image = UIImage(data: imageData) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(height: 220)
-                        .frame(maxWidth: .infinity)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                }
-
-                LeftAlignedFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                    ForEach(store.categories(forRecipeID: currentRecipe.id), id: \.self) { categoryName in
-                        SmallOutlinePill(
-                            title: categoryName,
-                            fillColor: AppStyle.color(for: store.categoryColorIndex(for: categoryName))
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if !currentRecipe.ingredients.isEmpty {
-                    Text("Zutaten")
-                        .font(.system(size: 21, design: .monospaced))
-                    LeftAlignedFlowLayout(horizontalSpacing: 10, verticalSpacing: 10) {
-                        ForEach(currentRecipe.ingredients) { item in
-                            IngredientPill(
-                                title: item.displayText,
-                                fillColor: AppStyle.color(for: item.colorIndex).opacity(0.72),
-                                fontSize: 16
+                    LeftAlignedFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                        ForEach(store.categories(forRecipeID: currentRecipe.id), id: \.self) { categoryName in
+                            SmallOutlinePill(
+                                title: categoryName,
+                                fillColor: AppStyle.color(for: store.categoryColorIndex(for: categoryName))
                             )
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
 
-                if !currentRecipe.instructions.isEmpty {
-                    Text("Zubereitung")
-                        .font(.system(size: 21, design: .monospaced))
-                        .padding(.top, 6)
-                    ForEach(Array(currentRecipe.instructions.enumerated()), id: \.offset) { index, item in
-                        VStack(alignment: .leading, spacing: 14) {
-                            Text(item)
-                                .font(.system(size: 16, design: .monospaced))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if index < currentRecipe.instructions.count - 1 {
-                                Rectangle()
-                                    .fill(AppStyle.line.opacity(0.75))
-                                    .frame(height: 0.7)
+                    if !currentRecipe.ingredients.isEmpty {
+                        Text("Zutaten")
+                            .font(.system(size: 21, design: .monospaced))
+                        LeftAlignedFlowLayout(horizontalSpacing: 10, verticalSpacing: 10) {
+                            ForEach(AppStyle.ingredientsGroupedByColor(currentRecipe.ingredients)) { item in
+                                IngredientPill(
+                                    title: item.displayText,
+                                    fillColor: AppStyle.color(for: item.colorIndex).opacity(0.72),
+                                    fontSize: 16
+                                )
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if !currentRecipe.instructions.isEmpty {
+                        Text("Zubereitung")
+                            .font(.system(size: 21, design: .monospaced))
+                            .padding(.top, 6)
+                        ForEach(Array(currentRecipe.instructions.enumerated()), id: \.offset) { index, item in
+                            VStack(alignment: .leading, spacing: 14) {
+                                Text(item)
+                                    .font(.system(size: 16, design: .monospaced))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if index < currentRecipe.instructions.count - 1 {
+                                    Rectangle()
+                                        .fill(AppStyle.line.opacity(0.75))
+                                        .frame(height: 0.7)
+                                }
                             }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, AppStyle.horizontalPadding)
+                .padding(.top, 8)
+                .padding(.bottom, 30)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, AppStyle.horizontalPadding)
-            .padding(.bottom, 30)
+            .background(.white)
         }
         .background(.white)
+        .navigationDestination(isPresented: $showingEditor) {
+            RecipeFormView(existingRecipe: currentRecipe)
+                .environmentObject(store)
+        }
         .onChange(of: store.recipes) { _, updatedRecipes in
             if !updatedRecipes.contains(where: { $0.id == recipe.id }) {
                 dismiss()
