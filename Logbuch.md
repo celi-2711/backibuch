@@ -28,7 +28,6 @@ Weitere integration von Funktionen/Screens: Zutaten hinzufügen, Overlay von Zut
 Überarbeitung von Problemen: Linksbündige Anordnung von Zutaten, Buttons automatisch nach Wortlänge, Abstände optimiert, Umbruch statt Raster. Anpassung der Mengenauswahl durch farbige Hervorhebung. Zurückbutton hinzugefügt.
 
 ## So, 01.11.26 (120 min)
-
 Rezeptseite und Rezepteübersicht: Neue Screens für Rezepte wurden hinzugefügt. Hinzufügen von Lösch-Button beim Bearbeiten von Rezepten. Fehlerbehebung bei Zutatenauswahl und Mengeneingabe (Trennung von Einheit/Menge und optionaler Eingabe z.B Type 405). Unterteilung der Zutatenbeschreibung.
 
 Fehlerbehebung: Code zwischendurch überarbeitet und Fehler ausgebessert.
@@ -38,3 +37,10 @@ Verwaltung und Bearbeitung von Kategorien: Farbcodierung von Kategorien und Funk
 Fehlerbehebung Overlay: Normalzustand Farbe als Weiß, Zusatz Auswahl von Farben. Fehlerbehbung im Code.
 
 Zutaten-Datenbank erstellt: Datenbank als extra swift-Datei angelegt, um Zutaten und deren Vorschläge individuell festzulegen.
+
+## Di, 17.11.26 (60 min)
+App-Testing auf dem iPhone: App auf das iPhone heruntergeladen und gestartet. Mehrere Testdurchgänge – Rezepterstellung, Kategorieerstellung, Löschen von Rezepten und Kategorien, Zutaten hinzufügen manuell, Suchfunktion, Buttons auf Funktion getestet. Fehlersuche.
+**Probleme und Fragen:** Zurück- und Bearbeitungsbutton auf Rezeptseite defekt. Bildausschnitt lässt sich nicht bearbeiten. Jede Zutat kann jeweils nur einmal in einem Rezept vorkommen (Problem bei Rezepten mit mehreren Komponenten) Rezeptseite und Bearbeitungsseite zu Unterschiedlich? Sind die Buttons bei den Überschriften notwendig?
+
+## Mo, 07.12.26 (120 min)
+Fehlerbehebung und Optimierung: Buttons funktionsfähig gemacht und Funktion zum Anpassen des Bildausschnitts durch Zoomen/Ziehen hinzugefügt. Überschriften wie auf Rezeptseite ohne Buttons gesetzt und +-Button angepasst. Optimierung der Zutaten, sodass nun mehrere Zutaten der selben Art hinzugefügt werden können, sowie entfernen von Zutaten durch gedrückthalten (bei Rezeptbearbeitung). Änderung der Sortierung von Zutaten, statt nach der Hinzugefügten Reihenfolge nun nach Farbe. Illustration skizziert. Startseite angepasst und Illustration hinzugefügt. Test auf iPhone durchgeführt.
