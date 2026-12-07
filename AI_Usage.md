@@ -63,3 +63,32 @@ Integration einer lokalen Speicherung für Rezepte, Kategorien und Zutaten. Erg�
 **Zusammenfassung Zwischenstand**
 
 Alle Schritte in Zusammenarbeit mit KI geordnet dokumentiert.
+
+## Fehlerbehebung und Optimierung
+
+**Navigation auf der Rezeptseite**
+Überarbeitung der Zurück- und Bearbeiten-Buttons in der Rezeptdetailansicht. Die Navigation wurde so angepasst, dass Rezepte wieder zuverlässig geöffnet, bearbeitet und gespeichert werden können.
+
+**Bildauswahl und Bildzuschnitt**
+Erweiterung der Bildauswahl beim Erstellen und Bearbeiten von Rezepten. Ein neuer Zuschneidebereich ermöglicht das Zoomen mit zwei Fingern sowie das Verschieben des Bildes, bevor der gewünschte Ausschnitt übernommen wird.
+
+**Gestaltung des Rezepteditors**
+Die Überschriften „Zutaten“ und „Zubereitung“ werden jetzt als normale Textüberschriften statt als Buttons dargestellt. Die zugehörigen Eingabefelder und Zutaten bleiben weiterhin interaktiv.
+
+**Mehrfach verwendbare Zutaten**
+Anpassung der Zutatenverwaltung, sodass dieselbe Zutat mehrfach innerhalb eines Rezepts hinzugefügt werden kann. Jeder Eintrag besitzt eine eigene Menge, Einheit, Zusatz und Farbe, beispielsweise für die getrennte Verwendung in Teig und Füllung.
+
+**Zutaten wieder entfernen**
+Ergänzung einer Löschfunktion durch längeres Drücken auf einzelne Zutaten im Rezepteditor. Dadurch können gezielt einzelne Einträge entfernt werden, ohne andere gleichnamige Zutaten zu beeinflussen.
+
+**Zutaten nach Farben gruppieren**
+Erweiterung der Zutatenanzeige um eine automatische Sortierung nach Farbgruppen. Zutaten ohne Farbe (Weiß) werden zuerst angezeigt, anschließend folgen die farbigen Gruppen. Die ursprüngliche Reihenfolge innerhalb einer Farbgruppe bleibt erhalten.
+
+**Gestaltung der Startseite**
+Überarbeitung des Startbildschirms anhand einer neuen Designvorlage. Die Illustration Illu_Backibuch.svg wurde eingebunden und mittig zwischen Überschrift und Hauptbuttons platziert. Die Buttons „Neues Rezept“ und „Zum Backbuch“ wurden entsprechend verschoben.
+
+**Anpassung der Plus-Buttons**
+Verkleinerung der Plus-Buttons bei der Zutaten- und Zubereitungseingabe von 40 × 40 auf 30 × 30 pt, damit sie optisch besser zu den übrigen Zutaten-Buttons passen.
+
+**Xcode-Integration**
+Aktualisierung der RezeptApp.swift und Einbindung der neuen Illustration als eigenes Asset (Illu_Backibuch.imageset). Die bestehende IngredientCatalog.swift, Item.swift und die übrigen Assets bleiben erhalten.
